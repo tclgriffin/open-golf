@@ -192,9 +192,8 @@
 </main>
 
 <p class="footer-note">
-  Combined score to par of each entrant's three picks. Missed cut: a player over par has their
-  36-hole score doubled by the end of the Championship (half added after Round 3, the rest after Round 4);
-  a player at level or under par scores 0 for Rounds 3 &amp; 4 (score frozen). WD/DQ counts as a missed cut.<br>
+  Combined score to par of each entrant's three picks. Miss the cut (or WD/DQ) over par and that
+  player's score doubles immediately; at level or under par the score is frozen as it stands.<br>
   Tap a row for round-by-round detail. Scores refresh automatically every few minutes while the page is open.
 </p>
 
@@ -299,23 +298,14 @@ function parseFeed(json){
   return { players, period, state, detail, completed };
 }
 
-// extra rounds counted for the cut penalty:
-// 0 until R3 is finished, 1 once R4 underway, 2 when championship complete
-function extraRoundsDone(feed){
-  if (feed.completed || feed.state === "post") return 2;
-  if (feed.period >= 4) return 1;
-  return 0;
-}
-
-// adjusted score for one pick under the sweepstake rules
+// adjusted score for one pick under the sweepstake rules:
+// missed cut or WD/DQ over par -> score doubles immediately; level or under par -> frozen
 function adjustedScore(p, feed){
   if (!p) return { val: 0, na: true };
   if (p.toPar === null) return { val: 0, pre: true };     // not teed off yet
   if (p.cut){
     const S = p.toPar;
-    if (S <= 0) return { val: S, cut: true };             // frozen
-    const extra = extraRoundsDone(feed);
-    return { val: S + (S/2)*extra, cut: true };           // +50% per extra round
+    return { val: S > 0 ? S * 2 : S, cut: true };
   }
   return { val: p.toPar };
 }
