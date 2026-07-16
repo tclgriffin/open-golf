@@ -131,9 +131,11 @@
     display:inline-block;background:#9ca3af;color:#fff;font-size:9px;font-weight:700;
     border-radius:3px;padding:1px 4px;vertical-align:1px;letter-spacing:.05em;margin-left:3px;
   }
+  .totcol{text-align:right}
   .total{
     text-align:right;font-family:'Playfair Display',serif;font-weight:900;font-size:22px;
   }
+  .thruagg{font-size:10px;color:#8a94a3;font-weight:500;margin-top:1px;white-space:nowrap}
   .total.under{color:var(--under)}
   .total.over{color:var(--over)}
   .total.even{color:var(--even)}
@@ -273,6 +275,9 @@ function parseFeed(json){
     const stat = (c.statistics||[]).find(s => s.name === "scoreToPar");
     const toPar = (stat && typeof stat.value === "number") ? stat.value : null;
     const started = (c.status?.type?.state !== "pre");
+    const dt = c.status?.displayThru || "";
+    const finished = /^F/.test(dt) || c.status?.type?.state === "post";
+    const thruNum = !started ? 0 : (finished ? 18 : Math.min(18, Number(c.status?.thru) || 0));
     const rounds = (c.linescores||[]).map(l => ({
       period: l.period,
       disp: (l.displayValue !== undefined && l.displayValue !== "-") ? l.displayValue : null
@@ -284,6 +289,7 @@ function parseFeed(json){
       started,
       cut: isCutStatus(c.status),
       thru: c.status?.displayThru || (c.status?.thru ? String(c.status.thru) : ""),
+      thruNum, finished,
       posDisp: c.status?.position?.displayName || "-",
       teeTime: c.status?.teeTime || null,
       statusDetail: c.status?.detail || "",
@@ -347,7 +353,12 @@ function render(feed){
       return { pickName: nm, p, adj };
     });
     const total = detail.reduce((a,d) => a + d.adj.val, 0);
-    return { name, detail, total };
+    // aggregate holes played this round across picks still in the tournament
+    let holes = 0, holesMax = 0;
+    for (const d of detail){
+      if (d.p && !d.p.cut && !d.adj.na){ holesMax += 18; holes += d.p.thruNum; }
+    }
+    return { name, detail, total, holes, holesMax };
   });
 
   standings.sort((a,b) => a.total - b.total || a.name.localeCompare(b.name));
@@ -393,7 +404,10 @@ function render(feed){
       '<div class="row">'+
         '<div class="pos">'+(s.tie?'T':'')+s.pos+mvHtml+'</div>'+
         '<div class="who"><div class="name">'+esc(s.name)+'</div><div class="picks-inline">'+picksHtml+'</div></div>'+
-        '<div class="total '+scoreClass(s.total)+'">'+fmtScore(s.total)+'</div>'+
+        '<div class="totcol"><div class="total '+scoreClass(s.total)+'">'+fmtScore(s.total)+'</div>'+
+          '<div class="thruagg">'+(s.holesMax === 0 ? 'out' :
+            (s.holes === 0 ? 'not started' :
+             (s.holes === s.holesMax ? 'F' : 'thru '+s.holes+'/'+s.holesMax)))+'</div></div>'+
       '</div>'+
       '<div class="detail"><table><thead><tr><th>Player</th><th class="num">R1</th><th class="num">R2</th>'+
       '<th class="num">R3</th><th class="num">R4</th><th class="num">Tournament</th><th class="num">Counts</th></tr></thead>'+
