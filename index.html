@@ -271,21 +271,31 @@ function parseFeed(json){
   const players = {};
   for (const c of comp.competitors || []){
     const nameKey = norm(c.athlete?.displayName || "");
-    const stat = (c.statistics||[]).find(s => s.name === "scoreToPar");
-    const toPar = (stat && typeof stat.value === "number") ? stat.value : null;
-    const started = (c.status?.type?.state !== "pre");
-    const dt = c.status?.displayThru || "";
-    const finished = /^F/.test(dt) || c.status?.type?.state === "post";
-    const thruNum = !started ? 0 : (finished ? 18 : Math.min(18, Number(c.status?.thru) || 0));
     const rounds = (c.linescores||[]).map(l => ({
       period: l.period,
       disp: (l.displayValue !== undefined && l.displayValue !== "-") ? l.displayValue : null
     }));
+    const stat = (c.statistics||[]).find(s => s.name === "scoreToPar");
+    // has a real cumulative score (survives the overnight reset to "Scheduled" between rounds)
+    let hasScore = !!(stat && stat.displayValue && stat.displayValue !== "-" && typeof stat.value === "number");
+    let toPar = hasScore ? stat.value : null;
+    if (!hasScore){
+      // fallback: sum completed-round scores from linescores
+      const done = rounds.filter(r => r.disp !== null);
+      if (done.length){
+        toPar = done.reduce((a,r) => a + (String(r.disp).toUpperCase()==="E" ? 0 : (parseInt(r.disp,10)||0)), 0);
+        hasScore = true;
+      }
+    }
+    const roundPre = (c.status?.type?.state === "pre");   // not yet teed off in CURRENT round
+    const dt = c.status?.displayThru || "";
+    const finished = /^F/.test(dt) || c.status?.type?.state === "post";
+    const thruNum = roundPre ? 0 : (finished ? 18 : Math.min(18, Number(c.status?.thru) || 0));
     players[nameKey] = {
       display: c.athlete?.displayName || "",
       short: c.athlete?.shortName || c.athlete?.displayName || "",
-      toPar: started && toPar !== null ? toPar : (started ? 0 : null),
-      started,
+      toPar: hasScore ? toPar : (roundPre ? null : 0),
+      roundPre,
       cut: isCutStatus(c.status),
       thru: c.status?.displayThru || (c.status?.thru ? String(c.status.thru) : ""),
       thruNum, finished,
@@ -380,9 +390,10 @@ function render(feed){
     const detailRows = s.detail.map(d => {
       if (!d.p) return '<tr><td>'+esc(d.pickName)+'</td><td class="num" colspan="6">Not in the field — scores 0</td></tr>';
       const r = n => { const x = d.p.rounds.find(r=>r.period===n); return x && x.disp !== null ? esc(String(x.disp)) : "–"; };
-      const now = d.adj.pre
-        ? "Tees off " + (d.p.teeTime ? new Date(d.p.teeTime).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "later")
-        : (d.p.cut ? "Missed cut" : (d.p.thru ? "Thru "+esc(d.p.thru) : d.p.posDisp));
+      const now = d.p.cut ? "Missed cut"
+        : d.p.roundPre
+          ? "Tees off " + (d.p.teeTime ? new Date(d.p.teeTime).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "later")
+          : (d.p.thru ? "Thru "+esc(d.p.thru) : d.p.posDisp);
       return '<tr><td>'+esc(d.p.display)+'</td>'+
         '<td class="num">'+r(1)+'</td><td class="num">'+r(2)+'</td><td class="num">'+r(3)+'</td><td class="num">'+r(4)+'</td>'+
         '<td class="num"><span class="s '+scoreClass(d.p.toPar)+'">'+(d.p.toPar===null?"–":fmtScore(d.p.toPar))+'</span>'+(d.p.cut?' <span class="cutflag">CUT</span>':'')+'</td>'+
