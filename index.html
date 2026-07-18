@@ -91,7 +91,7 @@
   }
   .board-head{
     display:grid;
-    grid-template-columns:52px 1fr 96px;
+    grid-template-columns:52px 1fr 96px 34px;
     background:var(--navy);
     color:var(--gold);
     font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;
@@ -104,7 +104,7 @@
   .entrant:last-child{border-bottom:none}
   .entrant .row{
     display:grid;
-    grid-template-columns:52px 1fr 96px;
+    grid-template-columns:52px 1fr 96px 34px;
     align-items:center;
     padding:10px 14px;
     cursor:pointer;
@@ -136,6 +136,17 @@
     text-align:right;font-family:'Playfair Display',serif;font-weight:900;font-size:22px;
   }
   .thruagg{font-size:10px;color:#8a94a3;font-weight:500;margin-top:1px;white-space:nowrap}
+  .starbtn{
+    background:none;border:none;cursor:pointer;font-size:18px;line-height:1;
+    color:#c9c2b2;padding:4px 2px;justify-self:end;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .starbtn.on{color:#e8b400;text-shadow:0 0 6px rgba(232,180,0,.45)}
+  .fav-divider{
+    background:var(--navy);color:var(--gold);
+    font-size:10px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;
+    text-align:center;padding:5px 0;border-top:2px solid var(--gold);
+  }
   .total.under{color:var(--under)}
   .total.over{color:var(--over)}
   .total.even{color:var(--even)}
@@ -163,8 +174,8 @@
   @media(max-width:640px){
     .picks-inline{font-size:11px;gap:3px 8px}
     .total{font-size:19px}
-    .board-head{grid-template-columns:42px 1fr 74px;padding:10px 10px}
-    .entrant .row{grid-template-columns:42px 1fr 74px;padding:9px 10px}
+    .board-head{grid-template-columns:42px 1fr 74px 28px;padding:10px 10px}
+    .entrant .row{grid-template-columns:42px 1fr 74px 28px;padding:9px 10px}
   }
 </style>
 </head>
@@ -186,7 +197,7 @@
 
 <main class="board">
   <div class="board-card">
-    <div class="board-head"><div>Pos</div><div>Entrant</div><div class="tot">Total</div></div>
+    <div class="board-head"><div>Pos</div><div>Entrant</div><div class="tot">Total</div><div></div></div>
     <div id="rows"></div>
   </div>
 </main>
@@ -327,6 +338,14 @@ const liveDot = document.getElementById("liveDot");
 const errBanner = document.getElementById("errBanner");
 let prevOrder = JSON.parse(localStorage.getItem("openSweepOrder") || "null");
 let openRows = new Set();
+let faves = new Set(JSON.parse(localStorage.getItem("openSweepFaves") || "[]"));
+let lastFeed = null;
+
+function toggleFave(name){
+  faves.has(name) ? faves.delete(name) : faves.add(name);
+  localStorage.setItem("openSweepFaves", JSON.stringify([...faves]));
+  if (lastFeed) render(lastFeed);
+}
 
 function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
 
@@ -370,10 +389,18 @@ function render(feed){
     } else s.pos = i+1;
   });
 
+  lastFeed = feed;
   const newOrder = {};
   standings.forEach(s => newOrder[s.name] = s.pos);
 
-  rowsEl.innerHTML = standings.map(s => {
+  // starred entrants pinned on top (keeping their real positions), rest below
+  const display = [...standings].sort((a,b) =>
+    (faves.has(b.name)?1:0) - (faves.has(a.name)?1:0) || a.pos - b.pos || a.name.localeCompare(b.name));
+  const nFaves = display.filter(s => faves.has(s.name)).length;
+
+  rowsEl.innerHTML = display.map((s, idx) => {
+    const divider = (nFaves > 0 && idx === nFaves)
+      ? '<div class="fav-divider">The Field</div>' : '';
     const mv = prevOrder && prevOrder[s.name] !== undefined ? prevOrder[s.name] - s.pos : 0;
     const mvHtml = mv > 0 ? '<span class="mv up">▲'+mv+'</span>'
                  : mv < 0 ? '<span class="mv down">▼'+(-mv)+'</span>' : '';
@@ -401,7 +428,8 @@ function render(feed){
     }).join("");
 
     const open = openRows.has(s.name) ? " open" : "";
-    return '<div class="entrant'+open+'" data-name="'+esc(s.name)+'">'+
+    const starred = faves.has(s.name);
+    return divider + '<div class="entrant'+open+'" data-name="'+esc(s.name)+'">'+
       '<div class="row">'+
         '<div class="pos">'+(s.tie?'T':'')+s.pos+mvHtml+'</div>'+
         '<div class="who"><div class="name">'+esc(s.name)+'</div><div class="picks-inline">'+picksHtml+'</div></div>'+
@@ -409,6 +437,7 @@ function render(feed){
           '<div class="thruagg">'+(s.holesMax === 0 ? 'out' :
             (s.holes === 0 ? 'not started' :
              (s.holes === s.holesMax ? 'F' : 'thru '+s.holes+'/'+s.holesMax)))+'</div></div>'+
+        '<button class="starbtn'+(starred?' on':'')+'" aria-label="Pin '+esc(s.name)+'">'+(starred?'★':'☆')+'</button>'+
       '</div>'+
       '<div class="detail"><table><thead><tr><th>Player</th><th class="num">R1</th><th class="num">R2</th>'+
       '<th class="num">R3</th><th class="num">R4</th><th class="num">Tournament</th><th class="num">Counts</th></tr></thead>'+
@@ -420,6 +449,12 @@ function render(feed){
       const el = r.parentElement, nm = el.dataset.name;
       el.classList.toggle("open");
       el.classList.contains("open") ? openRows.add(nm) : openRows.delete(nm);
+    });
+  });
+  rowsEl.querySelectorAll(".starbtn").forEach(b => {
+    b.addEventListener("click", e => {
+      e.stopPropagation();
+      toggleFave(b.closest(".entrant").dataset.name);
     });
   });
 
